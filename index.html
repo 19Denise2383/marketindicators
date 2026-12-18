@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market signals</title>
+<meta name="claude:search" content="A market signals tracker that lines up leading indicators (copper, gold, silver, yield curve, freight, jobs, NYC sunny vs cloudy days) and events (Fed meetings, sporting events, storms, political events) against the S&P 500 and Vanguard and Avantis ETFs. You run event studies, rank indicators by correlation and lead time, and log your own events. Bold white, black and vermilion annual-report look with a large area chart. Also called an event study tool, a lead-lag analyzer or a market indicator dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#111,#f3ece8);--mut:light-dark(#5e5a58,#a99d97);--ver:light-dark(#ff4a1c,#ff5a2e);--line:light-dark(#e7e3e1,#2c221e);--soft:light-dark(#f6f3f1,#1c1512);--on:light-dark(#fff,#120d0b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;line-height:1.05;margin:0}
+h2{font-size:clamp(28px,4vw,40px)}h3{font-size:22px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+button,select,input{font:inherit;font-size:16px;color:var(--ink)}
+select,input{background:var(--bg);border:1.5px solid var(--ink);border-radius:6px;min-height:44px;padding:6px 10px}
+button{min-height:44px;padding:8px 16px;border-radius:6px;border:1.5px solid var(--ink);background:var(--bg);cursor:pointer;font-weight:600}
+button.pri{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--ver);outline-offset:2px}
+.mut{color:var(--mut)}.small{font-size:13px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1.5px solid var(--ink)}
+.top .wrap{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding-block:8px}
+.brand{font-family:"Sofia Sans Condensed";font-weight:800;font-size:24px;display:flex;align-items:center;gap:8px}
+.brand i{width:14px;height:14px;background:var(--ver);display:inline-block}
+nav{display:flex;gap:4px;overflow-x:auto;flex:1}
+nav a{flex:none;color:var(--ink);text-decoration:none;padding:10px 12px;font-weight:600;border-bottom:3px solid transparent}
+nav a[aria-current=page]{border-color:var(--ver)}
+.top label{display:flex;align-items:center;gap:8px;font-size:14px}
+</style>
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><i></i>Market signals</div>
+    <nav id="nav">
+      <a href="#overview" id="nav-overview">Overview</a>
+      <a href="#events" id="nav-events">Event studies</a>
+      <a href="#indicators" id="nav-indicators">Indicators</a>
+      <a href="#log" id="nav-log">Event log</a>
+    </nav>
+    <label for="src">Data <select id="src"><option value="sim">Simulated</option><option value="real">Real</option></select></label>
+    <label for="asset">Fund <select id="asset"></select></label>
+  </div>
+</header>
+
+<main>
+<!-- OVERVIEW -->
+<style>
+.hero{position:relative;background:var(--bg)}
+.hero .txt{position:absolute;top:28px;left:max(20px,calc((100vw - 1240px)/2 + 20px));max-width:600px;z-index:2}
+.hero h1{font-size:clamp(34px,5vw,52px)}
+.hero p{margin:10px 0 0;max-width:520px}
+#hero-chart{display:block;width:100%;height:min(58vh,520px);min-height:380px;touch-action:pan-y}
+.hud{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:4px;max-width:240px;z-index:3}
+.chips{display:flex;gap:8px;flex-wrap:wrap;padding-block:14px}
+.chip{min-height:36px;padding:4px 12px;border-radius:99px;font-weight:500;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+@media(max-width:760px){.hero .txt{position:static;padding:20px 20px 0}#hero-chart{min-height:300px;height:44vh}}
+</style>
+<section id="v-overview" data-view>
+  <div class="hero">
+    <div class="txt">
+      <h1 id="headline">Finding the strongest signal…</h1>
+      <p id="subline" class="mut"></p>
+    </div>
+    <svg id="hero-chart" role="img" aria-label="Price chart of the selected fund with event markers"></svg>
+    <div class="hud" id="hud" hidden></div>
+  </div>
+  <div class="wrap">
+    <div class="bar">
+      <div class="chips" id="type-chips" aria-label="Event markers"></div>
+      <div class="chips" id="range-chips" aria-label="Time range"></div>
+    </div>
+    <p class="small mut" style="margin:0 0 8px" id="src-note"></p>
+  </div>
+
+  <style>
+  .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:0;border-top:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink);margin-block:20px}
+  .kpi{all:unset;cursor:pointer;padding:14px 12px;border-right:1px solid var(--line);display:block}
+  .kpi:focus-visible{outline:3px solid var(--ver)}
+  .kpi b{font-family:"Sofia Sans Condensed";font-size:20px;font-weight:800;display:block}
+  .kpi .v{font-size:22px;font-weight:600}
+  .kpi[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+  .kpi[aria-pressed=true] .mut{color:inherit;opacity:.75}
+  .up{color:var(--ink);font-weight:600}.dn{color:var(--ver);font-weight:600}
+  .kpi[aria-pressed=true] .dn{color:var(--ver)}
+  .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;padding-block:24px 40px}
+  @media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+  .big{font-family:"Sofia Sans Condensed";font-weight:800;font-size:clamp(44px,7vw,76px);line-height:1;color:var(--ver)}
+  .row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,2fr) 64px;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+  .track{height:18px;position:relative;background:var(--soft)}
+  .track span{position:absolute;top:0;bottom:0;background:var(--ink)}
+  .track span.neg{background:var(--ver)}
+  .track .mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:1.5px;background:var(--mut)}
+  a.go{color:var(--ink);font-weight:600}
+  </style>
+  <div class="wrap">
+    <div class="kpis" id="kpis"></div>
+    <div class="two">
+      <div>
+        <h2>Before the Fed meets</h2>
+        <div class="big" id="fed-big">–</div>
+        <p id="fed-text"></p>
+        <a class="go" href="#events" id="fed-link">Open the full Fed study →</a>
+      </div>
+      <div>
+        <h2>Indicators that move first</h2>
+        <p class="mut small">Correlation between each indicator's 20-day change and the fund's return over the following weeks. Ink = moves the same way, vermilion = moves opposite.</p>
+        <div id="top-ind"></div>
+        <a class="go" href="#indicators">See all indicators →</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- EVENTS -->
+<style>
+.ctrls{display:flex;gap:14px;flex-wrap:wrap;align-items:end;padding-block:20px}
+.ctrls label{display:flex;flex-direction:column;font-size:13px;gap:4px;color:var(--mut)}
+.verdict{font-size:clamp(20px,2.6vw,28px);line-height:1.3;max-width:900px;margin:0 0 8px}
+.verdict em{font-style:normal;color:var(--ver);font-weight:600}
+.occ{display:grid;grid-template-columns:110px minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
+.occ.h{font-size:13px;color:var(--mut);border-bottom:1.5px solid var(--ink)}
+.cell{display:flex;align-items:center;gap:8px}
+.cell .track{flex:1}
+.cell span.n{width:62px;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:640px){.occ{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.occ .lab{grid-column:1/-1;order:-1;font-weight:600}.occ.h .lab{display:none}}
+.heat{border-collapse:collapse;width:100%;font-size:14px}
+.heat th,.heat td{padding:8px 6px;text-align:center;border:1px solid var(--bg)}
+.heat th:first-child{text-align:left}
+.heat td button{all:unset;cursor:pointer;display:block;width:100%;font-variant-numeric:tabular-nums;font-weight:600;padding:6px 0}
+.heat td button:focus-visible{outline:3px solid var(--ink)}
+</style>
+<section id="v-events" data-view hidden>
+  <div class="wrap">
+    <h2 style="margin-top:28px">Event studies</h2>
+    <form class="ctrls" id="ev-form" onsubmit="return false">
+      <label>Event type <select id="ev-type"></select></label>
+      <label>Days before <select id="ev-pre"><option>1</option><option>3</option><option selected>5</option><option>10</option><option>20</option></select></label>
+      <label>Days after <select id="ev-post"><option>1</option><option>3</option><option selected>5</option><option>10</option><option>20</option><option>60</option></select></label>
+      <label>Look back <select id="ev-n"><option value="5" selected>Last 5</option><option value="10">Last 10</option><option value="20">Last 20</option><option value="0">All</option></select></label>
+      <button type="button" id="ev-copy">Copy results</button>
+    </form>
+    <p class="verdict" id="ev-verdict"></p>
+    <p class="mut small" id="ev-base"></p>
+    <div id="ev-occ" style="margin-block:16px 40px"></div>
+
+    <h3>Every event type, every fund</h3>
+    <p class="mut small" id="heat-note"></p>
+    <div class="scroll" style="margin-bottom:48px"><table class="heat" id="heat"></table></div>
+  </div>
+</section>
+
+<!-- INDICATORS -->
+<style>
+.lead{display:grid;grid-template-columns:minmax(0,1.4fr) 120px minmax(0,2fr) 120px;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.lead.h{font-size:13px;color:var(--mut);border-bottom:1.5px solid var(--ink)}
+.lead button{all:unset;cursor:pointer;font-weight:600}
+.lead button:focus-visible{outline:3px solid var(--ver)}
+@media(max-width:700px){.lead{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.lead.h{display:none}}
+#ov-chart,#lag-chart{display:block;width:100%}
+#ov-chart{height:320px}#lag-chart{height:150px}
+input[type=range]{accent-color:var(--ver);border:0;padding:0;width:100%}
+</style>
+<section id="v-indicators" data-view hidden>
+  <div class="wrap">
+    <h2 style="margin-top:28px">Which indicators lead</h2>
+    <div class="ctrls">
+      <label>Horizon <select id="ind-h"><option value="5">1 week</option><option value="20" selected>1 month</option><option value="60">1 quarter</option></select></label>
+    </div>
+    <p class="mut small">For each indicator: how strongly its recent change lines up with the fund's later return, how many trading days ahead the link is strongest, and how often the fund rose after the indicator's biggest jumps (top quarter of readings).</p>
+    <div id="lead-table" style="margin-bottom:40px"></div>
+
+    <h3 id="lag-title">Lag explorer</h3>
+    <div class="ctrls">
+      <label>Indicator <select id="lag-ind"></select></label>
+      <label style="flex:1;min-width:220px">Shift indicator forward by <b id="lag-val" style="color:var(--ink)">0 days</b><input type="range" id="lag" min="0" max="90" step="5" value="15"></label>
+    </div>
+    <svg id="ov-chart" role="img" aria-label="Indicator and fund, normalized"></svg>
+    <p class="small mut"><span style="color:var(--ver)">■</span> indicator (shifted)  <span>■</span> fund — both rescaled to the same height. Correlation at each lead time:</p>
+    <svg id="lag-chart" role="img" aria-label="Correlation by lead time"></svg>
+    <p class="small mut" style="margin-bottom:48px">Bars above the line: indicator rises before the fund rises. Below: indicator rises before the fund falls. Days 0–60 are leads; negative days mean the indicator lags.</p>
+  </div>
+</section>
+
+<!-- LOG -->
+<style>
+.add{display:grid;grid-template-columns:160px minmax(0,1fr) minmax(0,2fr) auto;gap:10px;align-items:end;padding:16px;background:var(--soft);margin-block:16px}
+.add label{display:flex;flex-direction:column;font-size:13px;gap:4px;color:var(--mut)}
+@media(max-width:760px){.add{grid-template-columns:minmax(0,1fr)}}
+.ev{display:grid;grid-template-columns:110px 190px minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
+.ev .t{font-size:13px;color:var(--mut)}
+.ev button{min-height:36px;padding:2px 10px;font-size:13px}
+@media(max-width:640px){.ev{grid-template-columns:minmax(0,1fr) auto}.ev .t{grid-column:1}}
+</style>
+<section id="v-log" data-view hidden>
+  <div class="wrap">
+    <h2 style="margin-top:28px">Event log</h2>
+    <form class="add" id="add-form">
+      <label>Date <input type="date" id="add-date" required min="2016-01-04"></label>
+      <label>Type <select id="add-type"></select></label>
+      <label>What happened <input type="text" id="add-label" required placeholder="e.g. Port strike begins"></label>
+      <button class="pri" type="submit" id="add-btn">Add event</button>
+    </form>
+    <div class="ctrls" style="padding-top:0">
+      <label>Show <select id="log-type"><option value="">All types</option></select></label>
+      <label style="flex:1;min-width:200px">Search <input type="search" id="log-q" placeholder="Search events"></label>
+    </div>
+    <p class="small mut" id="log-count"></p>
+    <div id="log-list" style="margin-bottom:48px"></div>
+  </div>
+</section>
+</main>
+
+<style>
+footer{border-top:1.5px solid var(--ink);padding-block:24px 48px}
+footer details{max-width:900px}
+footer summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+footer textarea{width:100%;min-height:160px;font:14px ui-monospace,monospace;padding:10px;border:1.5px solid var(--ink);border-radius:6px;background:var(--bg);color:var(--ink)}
+</style>
+<footer class="wrap">
+  <details id="paste">
+    <summary>Add real history</summary>
+    <p class="small">Paste daily history as CSV with a header row, dates as YYYY-MM-DD. Columns can be any of <code>SPX, VTI, VTV, AVUV, VPU, VO, VEA, VWO, COPPER, GOLD, SILVER, CURVE</code> (10y minus 2y, in points)<code>, FREIGHT, JOBS</code> (monthly payroll change, thousands)<code>, NYCCLOUD</code> (daytime cloud cover, %). It's saved in the app and merged with the daily updates, so you only paste it once. Switch Data to Real to use it.</p>
+    <textarea id="paste-csv" placeholder="date,VTI,VPU&#10;2024-01-02,236.1,62.4"></textarea>
+    <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">
+      <button class="pri" id="paste-apply" type="button">Apply prices</button>
+      <button id="paste-reset" type="button">Clear pasted history</button>
+      <span id="paste-msg" class="small mut" style="align-self:center"></span>
+    </div>
+  </details>
+  <p class="small mut">For exploring and testing only. Not investment advice. Correlation on simulated data says nothing about real markets.</p>
+</footer>
+
+<script>
+{
+/* ---------- random ---------- */
+let seed=20261218;
+const rnd=()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const gz=()=>{let u=0;while(!u)u=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*rnd())};
+const fin=Number.isFinite;
+
+/* ---------- trading days ---------- */
+const D=[];
+{const end=new Date();const lim=Date.UTC(end.getFullYear(),end.getMonth(),end.getDate());
+ for(let t=Date.UTC(2016,0,4);t<=lim;t+=864e5){const d=new Date(t),w=d.getUTCDay();if(w&&w<6)D.push(d.toISOString().slice(0,10))}}
+const N=D.length,EXT=N+120;
+const idxOn=s=>{let lo=0,hi=N;while(lo<hi){const m=lo+hi>>1;D[m]<s?lo=m+1:hi=m}return lo};
+const yr=s=>+s.slice(0,4);
+
+/* ---------- event calendar ---------- */
+const TYPES=[
+ {id:'fomc',name:'Fed (FOMC) meeting'},
+ {id:'jobs',name:'Jobs report release'},
+ {id:'sport',name:'Major sporting event'},
+ {id:'weather',name:'Critical weather event'},
+ {id:'nycsun',name:'Sunny day in NYC'},
+ {id:'nyccloud',name:'Overcast day in NYC'},
+ {id:'politics',name:'Major political event'},
+ {id:'custom',name:'My events'}];
+const TN=Object.fromEntries(TYPES.map(t=>[t.id,t.name]));
+const TS={fomc:'Fed meeting',jobs:'jobs report',sport:'major sporting event',weather:'critical weather event',nycsun:'sunny day in NYC',nyccloud:'overcast day in NYC',politics:'major political event',custom:'one of your events'};
+const RAW=[];
+const add=(type,list)=>list.forEach(([d,l])=>RAW.push({d,type,label:l}));
+add('fomc',`2016-01-27 2016-03-16 2016-04-27 2016-06-15 2016-07-27 2016-09-21 2016-11-02 2016-12-14 2017-02-01 2017-03-15 2017-05-03 2017-06-14 2017-07-26 2017-09-20 2017-11-01 2017-12-13 2018-01-31 2018-03-21 2018-05-02 2018-06-13 2018-08-01 2018-09-26 2018-11-08 2018-12-19 2019-01-30 2019-03-20 2019-05-01 2019-06-19 2019-07-31 2019-09-18 2019-10-30 2019-12-11 2020-01-29 2020-03-03 2020-03-16 2020-04-29 2020-06-10 2020-07-29 2020-09-16 2020-11-05 2020-12-16 2021-01-27 2021-03-17 2021-04-28 2021-06-16 2021-07-28 2021-09-22 2021-11-03 2021-12-15 2022-01-26 2022-03-16 2022-05-04 2022-06-15 2022-07-27 2022-09-21 2022-11-02 2022-12-14 2023-02-01 2023-03-22 2023-05-03 2023-06-14 2023-07-26 2023-09-20 2023-11-01 2023-12-13 2024-01-31 2024-03-20 2024-05-01 2024-06-12 2024-07-31 2024-09-18 2024-11-07 2024-12-18 2025-01-29 2025-03-19 2025-05-07 2025-06-18 2025-07-30 2025-09-17 2025-10-29 2025-12-10 2026-01-28 2026-03-18 2026-04-29 2026-06-17 2026-07-29 2026-09-16 2026-10-28 2026-12-09`.split(' ').map(d=>[d,'FOMC rate decision'+(d==='2020-03-03'||d==='2020-03-16'?' (emergency)':'')]));
+add('sport',[['2016-02-07','Super Bowl 50'],['2016-08-05','Summer Olympics open (Rio)'],['2016-11-02','World Series ends'],['2017-02-05','Super Bowl LI'],['2017-11-01','World Series ends'],['2018-02-04','Super Bowl LII'],['2018-02-09','Winter Olympics open (PyeongChang)'],['2018-07-15','FIFA World Cup final'],['2018-10-28','World Series ends'],['2019-02-03','Super Bowl LIII'],['2019-10-30','World Series ends'],['2020-02-02','Super Bowl LIV'],['2020-10-27','World Series ends'],['2021-02-07','Super Bowl LV'],['2021-07-23','Summer Olympics open (Tokyo)'],['2021-11-02','World Series ends'],['2022-02-04','Winter Olympics open (Beijing)'],['2022-02-13','Super Bowl LVI'],['2022-11-05','World Series ends'],['2022-12-18','FIFA World Cup final'],['2023-02-12','Super Bowl LVII'],['2023-11-01','World Series ends'],['2024-02-11','Super Bowl LVIII'],['2024-07-26','Summer Olympics open (Paris)'],['2024-10-30','World Series ends'],['2025-02-09','Super Bowl LIX'],['2025-11-01','World Series ends'],['2026-02-06','Winter Olympics open (Milan Cortina)'],['2026-02-08','Super Bowl LX'],['2026-07-19','FIFA World Cup final'],['2026-10-31','World Series ends (approx.)']]);
+add('weather',[['2017-08-25','Hurricane Harvey landfall'],['2017-09-10','Hurricane Irma landfall'],['2017-09-20','Hurricane Maria landfall'],['2018-09-14','Hurricane Florence landfall'],['2018-10-10','Hurricane Michael landfall'],['2019-09-01','Hurricane Dorian'],['2020-08-27','Hurricane Laura landfall'],['2021-02-15','Winter Storm Uri (Texas grid)'],['2021-08-29','Hurricane Ida landfall'],['2022-09-28','Hurricane Ian landfall'],['2023-08-08','Maui wildfires'],['2023-08-30','Hurricane Idalia landfall'],['2024-07-08','Hurricane Beryl landfall'],['2024-09-26','Hurricane Helene landfall'],['2024-10-09','Hurricane Milton landfall'],['2025-01-07','Los Angeles wildfires'],['2025-07-04','Texas Hill Country floods'],['2025-10-28','Hurricane Melissa landfall']]);
+add('politics',[['2016-06-23','UK Brexit referendum'],['2016-11-08','US presidential election'],['2017-01-20','US inauguration'],['2018-11-06','US midterm elections'],['2018-12-22','US government shutdown begins'],['2019-08-01','US–China tariff escalation'],['2020-11-03','US presidential election'],['2021-01-20','US inauguration'],['2022-02-24','Russia invades Ukraine'],['2022-11-08','US midterm elections'],['2023-06-03','US debt ceiling deal signed'],['2024-11-05','US presidential election'],['2025-01-20','US inauguration'],['2025-04-02','US broad tariff announcement'],['2025-10-01','US government shutdown begins'],['2026-11-03','US midterm elections']]);
+// jobs report: first Friday of each month
+{const seen=new Set();for(const d of D){const k=d.slice(0,7);if(seen.has(k))continue;const w=new Date(d+'T00:00:00Z').getUTCDay();if(w===5){seen.add(k);RAW.push({d,type:'jobs',label:'Jobs report ('+new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7)-2,1)).toLocaleString('en-US',{month:'long',timeZone:'UTC'})+' payrolls)'})}}}
+
+/* ---------- NYC weather ---------- */
+const cloud=new Float64Array(N);
+const SUN=15,OVC=85,skyEv=(d,v)=>v<=SUN?{d,type:'nycsun',label:`Sunny in NYC (${Math.round(v)}% cloud cover)`}:v>=OVC?{d,type:'nyccloud',label:`Overcast in NYC (${Math.round(v)}% cloud cover)`}:null;
+{let a=0;for(let t=0;t<N;t++){a=.55*a+.9*gz();cloud[t]=Math.round(100/(1+Math.exp(-(1.3*a+.2))));const ev=skyEv(D[t],cloud[t]);if(ev)RAW.push(ev)}}
+
+/* ---------- market model ---------- */
+const EP=[['2016-01-04','2016-02-11',-.004,1.5],['2016-06-24','2016-06-27',-.022,2.5],['2018-01-29','2018-02-08',-.009,2.2],['2018-10-03','2018-12-24',-.0033,1.6],['2018-12-26','2019-04-30',.0024,1],['2019-08-01','2019-08-15',-.004,1.6],['2020-02-20','2020-03-23',-.016,3.5],['2020-03-24','2020-08-31',.0034,1.8],['2020-11-04','2021-12-31',.0011,1],['2022-01-04','2022-10-12',-.0012,1.6],['2023-10-27','2024-03-28',.0015,.8],['2024-08-01','2024-08-05',-.01,2],['2025-02-20','2025-04-08',-.0045,2],['2025-04-09','2025-04-09',.08,3],['2025-04-10','2025-07-03',.0016,1.2]];
+const ep=new Float64Array(EXT),vm=new Float64Array(EXT).fill(1),w=new Float64Array(EXT),cs=new Float64Array(EXT+1);
+for(const[s,e,dr,v]of EP){for(let t=idxOn(s);t<N&&D[t]<=e;t++){ep[t]=dr;vm[t]=v}}
+for(let t=1;t<EXT;t++)w[t]=.97*w[t-1]+.0006*gz();
+for(let t=0;t<EXT;t++)cs[t+1]=cs[t]+ep[t]+w[t];
+const Lk=(t,k)=>{const b=Math.min(EXT,Math.max(0,t+k+1)),a=Math.max(0,b-20);return cs[b]-cs[a]};
+
+let EVENTS=[],DBEV=[],REALSKY=[],REALMODE=false;
+function buildEvents(){
+  let cust=[];try{cust=JSON.parse(localStorage.getItem('msig.custom')||'[]')}catch(e){}
+  const real=REALMODE,seen=new Set();
+  EVENTS=RAW.filter(e=>!(real&&(e.type==='nycsun'||e.type==='nyccloud'))).concat(real?REALSKY:[],cust.map(c=>({...c,custom:1})),DBEV)
+    .filter(e=>{const k=e.d+'|'+e.type+'|'+e.label;if(seen.has(k))return false;seen.add(k);return true})
+    .map(e=>({...e,i:idxOn(e.d)})).filter(e=>e.d<=D[N-1]).sort((a,b)=>a.d<b.d?-1:1);
+}
+buildEvents();
+
+const c=new Float64Array(N);
+for(let t=0;t<N;t++)c[t]=.00025+ep[t]+w[t]+.0082*vm[t]*gz();
+for(const e of RAW){if(e.i===undefined)e.i=idxOn(e.d);const i=e.i;
+  if(e.type==='fomc')for(let k=1;k<=3;k++)if(i-k>=0)c[i-k]+=.0011;
+  if(e.type==='nycsun'&&i<N)c[i]+=.0007;
+  if(e.type==='nyccloud'&&i<N)c[i]-=.0007;
+  if(e.type==='politics'&&i+1<N)c[i+1]+=.012*gz();}
+
+const ASSETS=[
+ {id:'spx',tk:'S&P 500',name:'S&P 500 index',b:1,s0:2012,s1:6800,id_:.0015},
+ {id:'vti',tk:'VTI',name:'Total US market',b:1.02,s0:104,s1:335,id_:.0022},
+ {id:'vtv',tk:'VTV',name:'US large-cap value',b:.88,s0:80,s1:190,id_:.004},
+ {id:'avuv',tk:'AVUV',name:'US small-cap value',b:1.25,s0:50,s1:102,id_:.008,from:'2019-09-24'},
+ {id:'vpu',tk:'VPU',name:'US utilities',b:.45,s0:98,s1:185,id_:.009},
+ {id:'vo',tk:'VO',name:'US mid-cap',b:1.1,s0:118,s1:300,id_:.004},
+ {id:'vea',tk:'VEA',name:'Developed ex-US',b:.82,s0:35,s1:62,id_:.006},
+ {id:'vwo',tk:'VWO',name:'Emerging markets',b:.9,s0:31,s1:54,id_:.008}];
+const AT=Object.fromEntries(ASSETS.map(a=>[a.id,a]));
+const hurr=new Float64Array(N);for(const e of RAW)if(e.type==='weather')for(let k=1;k<=4;k++)if(e.i+k<N)hurr[e.i+k]=-.004;
+const SIM={};
+for(const a of ASSETS){const s=a.from?idxOn(a.from):0,lp=new Float64Array(N).fill(NaN);let x=0;
+  for(let t=s;t<N;t++){if(t>s)x+=a.b*c[t]+a.id_*gz()+(a.id==='vpu'?hurr[t]:0)+(a.id==='vwo'&&ep[t]<0&&yr(D[t])===2022?-.0006:0);lp[t]=x}
+  const k=(Math.log(a.s1/a.s0)-x)/Math.max(1,N-1-s);
+  SIM[a.id]=Float64Array.from(lp,(v,t)=>fin(v)?a.s0*Math.exp(v+k*(t-s)):NaN)}
+let PR={...SIM};
+
+/* ---------- indicators ---------- */
+const interp=A=>{const p=A.map(([d,v])=>[idxOn(d),v]);return t=>{if(t<=p[0][0])return p[0][1];for(let j=1;j<p.length;j++)if(t<=p[j][0]){const[a,va]=p[j-1],[b,vb]=p[j];return va+(vb-va)*(t-a)/Math.max(1,b-a)}return p[p.length-1][1]}};
+const ar=(phi,sd)=>{const r=new Float64Array(N);for(let t=1;t<N;t++)r[t]=phi*r[t-1]+sd*gz();return r};
+const cuA=interp([['2016-01-04',2.05],['2018-06-01',3.2],['2020-03-20',2.15],['2021-05-10',4.7],['2022-07-15',3.3],['2024-05-20',4.9],['2025-07-10',5.6],['2026-12-31',5.2]]);
+const auA=interp([['2016-01-04',1080],['2019-06-01',1400],['2020-08-06',2050],['2022-10-01',1650],['2023-12-01',2060],['2024-10-30',2750],['2025-04-20',3300],['2025-10-15',4100],['2026-12-31',4300]]);
+const agA=interp([['2016-01-04',14],['2016-07-01',20],['2020-03-18',12],['2020-08-07',28],['2022-09-01',18],['2024-05-20',31],['2025-10-15',50],['2026-12-31',54]]);
+const ycA=interp([['2016-01-04',1.2],['2016-08-01',.8],['2016-12-15',1.25],['2017-12-15',.55],['2018-12-15',.15],['2019-08-27',-.05],['2019-12-15',.3],['2020-03-15',.45],['2020-08-15',.55],['2021-03-15',1.55],['2021-12-15',.8],['2022-04-01',-.05],['2022-07-15',-.25],['2023-03-08',-1.07],['2023-10-15',-.2],['2024-04-15',-.4],['2024-09-06',.05],['2024-12-15',.3],['2025-06-15',.5],['2026-12-31',.6]]);
+const frA=interp([['2016-01-04',1.08],['2018-08-01',1.2],['2020-05-01',.95],['2021-06-01',1.25],['2023-06-01',1.04],['2026-12-31',1.0]]);
+const rC=ar(.985,.006),rG=ar(.985,.005),rS=ar(.985,.008),rY=ar(.97,.025);
+let IND={copper:[],gold:[],silver:[],cuau:[],curve:[],freight:[],jobs:[],nyccloud:[]};
+{let fr=NaN,jb=NaN,m='';
+ const OV={'2020-04':-700,'2020-05':-20500,'2020-06':2500,'2020-07':4800,'2020-08':1800,'2020-09':1400};
+ const jobDays=new Set(RAW.filter(e=>e.type==='jobs').map(e=>e.i));
+ for(let t=0;t<N;t++){
+  const cu=cuA(t)*Math.exp(1.3*Lk(t,15)+rC[t]),au=auA(t)*Math.exp(-.7*Lk(t,10)+rG[t]);
+  IND.copper[t]=cu;IND.gold[t]=au;IND.cuau[t]=cu/au*1000;
+  IND.silver[t]=agA(t)*Math.exp(.8*Lk(t,15)-.4*Lk(t,10)+rS[t]);
+  IND.curve[t]=ycA(t)+2*Lk(t,60)+rY[t];
+  if(D[t].slice(0,7)!==m){m=D[t].slice(0,7);fr=frA(t)*Math.exp(1.2*Lk(t,30)+.015*gz())}
+  IND.freight[t]=fr;
+  if(jobDays.has(t)){const k=D[t].slice(0,7);jb=OV[k]??Math.round(175+2500*Lk(t,-10)+45*gz())}
+  IND.jobs[t]=fin(jb)?jb:175;
+  let c5=0,n5=0;for(let k=0;k<5&&t-k>=0;k++){c5+=cloud[t-k];n5++}IND.nyccloud[t]=c5/n5;
+ }}
+const SIMIND=IND;
+const INDS=[
+ {id:'copper',name:'Copper',u:'$/lb',kind:'log'},
+ {id:'gold',name:'Gold',u:'$/oz',kind:'log'},
+ {id:'silver',name:'Silver',u:'$/oz',kind:'log'},
+ {id:'cuau',name:'Copper/gold ratio',u:'×1000',kind:'log'},
+ {id:'curve',name:'Yield curve (10y–2y)',u:'pts',kind:'diff'},
+ {id:'freight',name:'Freight volume index',u:'index',kind:'log'},
+ {id:'jobs',name:'Jobs (monthly payroll change)',u:'k',kind:'level'},
+ {id:'nyccloud',name:'NYC cloud cover (5-day avg)',u:'%',kind:'level'}];
+const IT=Object.fromEntries(INDS.map(i=>[i.id,i]));
+
+/* ---------- real data (saved in the app) ---------- */
+let HIST={},DAILY={},db=null;
+const byDate=(a,b)=>a[0]<b[0]?-1:1;
+const ALIGN=pts=>{const arr=new Float64Array(N).fill(NaN);let j=0,last=NaN;for(let t=0;t<N;t++){while(j<pts.length&&pts[j][0]<=D[t])last=pts[j++][1];arr[t]=last}return arr};
+const num=v=>typeof v==='number'?v:parseFloat(v);
+function series(id){const m=new Map(),h=HIST[id];if(h&&Array.isArray(h.d))h.d.forEach((d,k)=>{const v=num(h.v[k]);if(fin(v))m.set(String(d),v)});
+  for(const[d,doc]of Object.entries(DAILY)){const v=num(doc[id]);if(fin(v))m.set(d,v)}return[...m].sort(byDate)}
+function buildReal(){
+  const R={},RI={};for(const a of ASSETS)R[a.id]=ALIGN(series(a.id));
+  for(const id of['copper','gold','silver','freight','jobs'])RI[id]=ALIGN(series(id));
+  const cm=new Map(series('curve'));for(const[d,doc]of Object.entries(DAILY)){const a=num(doc.y10),b=num(doc.y2);if(fin(a)&&fin(b))cm.set(d,+(a-b).toFixed(3))}
+  RI.curve=ALIGN([...cm].sort(byDate));
+  RI.cuau=Float64Array.from(RI.copper,(v,t)=>v/RI.gold[t]*1000);
+  const cc=new Float64Array(N).fill(NaN),pos=new Map(D.map((d,t)=>[d,t]));REALSKY=[];
+  for(const[d,v]of series('nyc_cloud')){const t=pos.get(d);if(t===undefined)continue;cc[t]=v;const ev=skyEv(d,v);if(ev)REALSKY.push(ev)}
+  RI.nyccloud=Float64Array.from(cc,(v,t)=>{let s=0,n=0;for(let k=0;k<5&&t-k>=0;k++)if(fin(cc[t-k])){s+=cc[t-k];n++}return n?s/n:NaN});
+  return{R,RI}}
+
+/* ---------- stats ---------- */
+const lr=(A,i,j)=>i>=0&&j<N&&i<N&&fin(A[i])&&fin(A[j])?Math.log(A[j]/A[i]):NaN;
+const sig=(ind,t,H)=>{const X=IND[ind.id];if(t-H<0)return NaN;
+  if(ind.kind==='log')return Math.log(X[t]/X[t-H]);if(ind.kind==='diff')return X[t]-X[t-H];
+  const n=Math.min(H,5);let s=0;for(let k=0;k<n;k++)s+=X[t-k];return s/n};
+const corr=(x,y)=>{let n=0,sx=0,sy=0,sxx=0,syy=0,sxy=0;for(let i=0;i<x.length;i++){const a=x[i],b=y[i];if(!fin(a)||!fin(b))continue;n++;sx+=a;sy+=b;sxx+=a*a;syy+=b*b;sxy+=a*b}
+  if(n<20)return NaN;const v=(n*sxx-sx*sx)*(n*syy-sy*sy);return v>0?(n*sxy-sx*sy)/Math.sqrt(v):NaN};
+const LAGS=[];for(let k=-20;k<=60;k+=5)LAGS.push(k);
+const memo={};
+function lagScan(indId,aid,H){const key=[indId,aid,H].join();if(memo[key])return memo[key];
+  const ind=IT[indId],A=PR[aid],xs=[],T=[];for(let t=H;t<N;t+=5){xs.push(sig(ind,t,H));T.push(t)}
+  const rs=LAGS.map(k=>corr(xs,T.map(t=>lr(A,t+k,t+k+H))));
+  let best=-1;LAGS.forEach((k,j)=>{if(k>=0&&fin(rs[j])&&(best<0||Math.abs(rs[j])>Math.abs(rs[best])))best=j});
+  const k=best<0?0:LAGS[best],r=best<0?NaN:rs[best];
+  const pairs=xs.map((x,j)=>[x,lr(A,T[j]+k,T[j]+k+H)]).filter(p=>fin(p[0])&&fin(p[1]));
+  const q=pairs.map(p=>p[0]).sort((a,b)=>a-b)[Math.floor(pairs.length*.75)];
+  const top=pairs.filter(p=>p[0]>=q);
+  return memo[key]={rs,k,r,hitN:top.length,hitUp:top.filter(p=>p[1]>0).length,hitAvg:top.reduce((s,p)=>s+p[1],0)/(top.length||1)}}
+function study(type,aid,P,Q,lastN){
+  const A=PR[aid],occ=[];
+  for(const e of EVENTS){if(e.type!==type)continue;const i=e.i;const pre=lr(A,i-1-P,i-1);if(!fin(pre))continue;occ.push({e,pre,post:lr(A,i-1,i-1+Q)})}
+  const use=lastN?occ.slice(-lastN):occ;
+  const agg=k=>{const v=use.map(o=>o[k]).filter(fin);return{n:v.length,avg:v.reduce((a,b)=>a+b,0)/(v.length||1),up:v.filter(x=>x>0).length}};
+  return{all:occ,use,pre:agg('pre'),post:agg('post')}}
+const baseMemo={};
+function base(aid,P){const key=aid+P;if(baseMemo[key])return baseMemo[key];const A=PR[aid];let n=0,s=0,u=0;for(let t=0;t+P<N;t+=1){const r=lr(A,t,t+P);if(fin(r)){n++;s+=r;u+=r>0}}return baseMemo[key]={avg:s/n,pct:u/n}}
+
+function applySource(){REALMODE=S.src==='real';for(const k in memo)delete memo[k];for(const k in baseMemo)delete baseMemo[k];
+  if(S.src==='real'){const r=buildReal();PR=r.R;IND=r.RI}else{PR={...SIM};IND=SIMIND}buildEvents()}
+function srcNote(){const days=Object.keys(DAILY).sort(),hn=Math.max(0,...Object.values(HIST).map(h=>h&&h.d?h.d.length:0)),n=days.length,u=`${n} daily update${n===1?'':'s'}`;
+  if(S.src!=='real')return`Simulated prices and indicators on a real event calendar (2016 to now). Real data collected so far: ${u}${n?`, latest ${fd(days.at(-1))}`:''}. Switch Data to Real to use it.`;
+  return`Real data: ${u}${n?`, latest close ${fd(days.at(-1))}`:''}${hn?`, plus ${hn.toLocaleString()} days of pasted history`:''}. Studies get meaningful after a few months of history.`}
+
+/* ---------- format ---------- */
+const pct=(x,d=1)=>fin(x)?((x>=0?'+':'−')+Math.abs((Math.exp(x)-1)*100).toFixed(d)+'%'):'–';
+const esc=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const money=(aid,v)=>fin(v)?(aid==='spx'?Math.round(v).toLocaleString('en-US'):'$'+v.toFixed(2)):'–';
+const fd=s=>new Date(s+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+const $=id=>document.getElementById(id);
+const trk=(x,scale)=>{const v=fin(x)?Math.max(-1,Math.min(1,x/scale)):0,wd=Math.abs(v)*50;return`<div class="track"><div class="mid"></div><span class="${v<0?'neg':''}" style="left:${v<0?50-wd:50}%;width:${wd}%"></span></div>`};
+
+/* ---------- state ---------- */
+let S={src:'sim',asset:'spx',view:'overview',show:['fomc','weather','politics'],range:'all',evType:'fomc',pre:5,post:5,n:5,H:20,lagInd:'copper',lag:15,logType:'',q:''};
+try{Object.assign(S,JSON.parse(localStorage.getItem('msig.state')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('msig.state',JSON.stringify(S))}catch(e){}};
+window.claude?.hot?.snapshot?.(()=>S);
+
+/* ---------- views ---------- */
+const VIEWS=['overview','events','indicators','log'];
+function route(){const h=location.hash.slice(1);S.view=VIEWS.includes(h)?h:'overview';
+  for(const v of VIEWS){$('v-'+v).hidden=v!==S.view;$('nav-'+v).toggleAttribute('aria-current',v===S.view);if(v===S.view)$('nav-'+v).setAttribute('aria-current','page')}
+  render()}
+function render(){save();({overview:rOverview,events:rEvents,indicators:rIndicators,log:rLog})[S.view]()}
+
+/* overview */
+const RANGES=[['1y','1Y',252],['3y','3Y',756],['5y','5Y',1260],['all','All',1e9]];
+function rOverview(){
+  const a=AT[S.asset];
+  // headline: strongest leading indicator for the fund
+  const sc=INDS.map(i=>({i,...lagScan(i.id,S.asset,20)})).filter(x=>fin(x.r)).sort((x,y)=>Math.abs(y.r)-Math.abs(x.r));
+  const b=sc[0];$('src-note').textContent=srcNote();
+  if(!b){$('headline').textContent=S.src==='real'?'Collecting real data':'Not enough data yet';$('subline').textContent='Indicator links appear once there are a few months of daily readings. Paste history at the bottom of the page to start sooner.'}
+  if(b){$('headline').textContent=`${b.i.name} has moved ${b.k?`about ${b.k} trading days `:''}ahead of ${a.tk==='S&P 500'?'the S&P 500':a.tk}`;
+    const opp=sc.find(x=>x.r*b.r<0);
+    $('subline').textContent=`Its 20-day change correlates ${b.r.toFixed(2)} with the fund's next-month return, the strongest of ${INDS.length} indicators.${opp?` ${opp.i.name} tends to move the opposite way (${opp.r.toFixed(2)}).`:''}`}
+  $('type-chips').innerHTML=TYPES.map(t=>`<button class="chip" id="chip-${t.id}" data-t="${t.id}" aria-pressed="${S.show.includes(t.id)}">${t.name}</button>`).join('');
+  $('range-chips').innerHTML=RANGES.map(([k,l])=>`<button class="chip" id="range-${k}" data-r="${k}" aria-pressed="${S.range===k}">${l}</button>`).join('');
+  drawHero();
+  $('kpis').innerHTML=ASSETS.map(x=>{const A=PR[x.id],L=N-1,y0=idxOn(D[L].slice(0,4)+'-01-01')-1;const ytd=lr(A,Math.max(0,y0),L);
+    return`<button class="kpi" id="kpi-${x.id}" data-a="${x.id}" aria-pressed="${x.id===S.asset}"><b>${x.tk}</b><span class="mut small">${x.name}</span><div class="v">${money(x.id,A[L])}</div><span class="${ytd<0?'dn':'up'}">${pct(ytd)} YTD</span></button>`}).join('');
+  const st=study('fomc',S.asset,5,5,5);
+  $('fed-big').textContent=st.pre.n?pct(st.pre.avg):'–';
+  if(!st.pre.n)$('fed-text').textContent=`No Fed meetings with enough ${a.tk} price history yet.`;else $('fed-text').textContent=`The last ${st.pre.n} times before the Fed met, ${a.tk} ${st.pre.avg<0?'fell':'rose'} an average of ${pct(st.pre.avg).slice(1)} in the 5 trading days prior, and rose ${st.pre.up} of ${st.pre.n} times. Over the 5 days after the decision it averaged ${pct(st.post.avg)} (up ${st.post.up} of ${st.post.n}). A typical 5-day stretch: ${pct(base(S.asset,5).avg,2)}.`;
+  $('top-ind').innerHTML=sc.slice(0,5).map(x=>`<div class="row"><span><b>${x.i.name}</b><br><span class="small mut">${x.k?`leads by ~${x.k} days`:'moves together'}</span></span>${trk(x.r,.6)}<span style="text-align:right;font-variant-numeric:tabular-nums">${x.r.toFixed(2)}</span></div>`).join('');
+}
+function drawHero(){
+  const svg=$('hero-chart'),W=svg.clientWidth||900,H=svg.clientHeight||460,A=PR[S.asset];
+  const span=RANGES.find(r=>r[0]===S.range)[2];let s=Math.max(0,N-span);while(s<N&&!fin(A[s]))s++;
+  const e=N-1;if(s>=e){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="var(--mut)" font-size="16">Waiting for ${AT[S.asset].tk} prices in this range</text>`;return}
+  let lo=Infinity,hi=-Infinity;for(let t=s;t<=e;t++){lo=Math.min(lo,A[t]);hi=Math.max(hi,A[t])}
+  const pad=(hi-lo)*.08;lo-=pad*2;hi+=pad*4.5;
+  const X=t=>(t-s)/(e-s)*W,Y=v=>H-(v-lo)/(hi-lo)*H;
+  const step=Math.max(1,Math.floor((e-s)/W));let d=`M0 ${H}`;for(let t=s;t<=e;t+=step)d+=`L${X(t).toFixed(1)} ${Y(A[t]).toFixed(1)}`;d+=`L${W} ${Y(A[e]).toFixed(1)}L${W} ${H}Z`;
+  const evs=EVENTS.filter(v=>S.show.includes(v.type)&&v.i>=s&&v.i<=e);
+  const marks=evs.map(v=>`<line x1="${X(v.i)}" x2="${X(v.i)}" y1="${H}" y2="${Y(A[v.i])+1}" stroke="var(--bg)" stroke-width="${v.type==='fomc'?1:1.6}" opacity="${v.type==='fomc'?.55:.85}"/>`).join('');
+  const yrs=[];for(let t=s;t<=e;t++)if(t===s||D[t].slice(0,4)!==D[t-1].slice(0,4))yrs.push(t);
+  const yl=yrs.filter((t,j)=>yrs.length<8||j%2===0).map(t=>`<text x="${X(t)+6}" y="${H-12}" fill="var(--on)" font-size="13" font-weight="600">${D[t].slice(0,4)}</text>`).join('');
+  svg.innerHTML=`<path d="${d}" fill="var(--ver)"/>${marks}${yl}<text x="${W-12}" y="${Y(A[e])-12}" text-anchor="end" font-family="Sofia Sans Condensed" font-weight="800" font-size="28" fill="var(--ink)">${AT[S.asset].tk} ${money(S.asset,A[e])}</text><line id="cross" y1="0" y2="${H}" stroke="var(--ink)" stroke-width="1" opacity="0"/>`;
+  svg.onpointermove=ev=>{const r=svg.getBoundingClientRect(),x=ev.clientX-r.left,t=Math.round(s+x/W*(e-s));if(t<s||t>e)return;
+    const cr=svg.querySelector('#cross');cr.setAttribute('x1',X(t));cr.setAttribute('x2',X(t));cr.setAttribute('opacity',.6);
+    const near=EVENTS.filter(v=>Math.abs(v.i-t)<=Math.max(1,(e-s)/W*3)&&S.show.includes(v.type));
+    const hud=$('hud');hud.hidden=false;hud.innerHTML=`<b>${fd(D[t])}</b> · ${money(S.asset,A[t])}${near.map(v=>`<br>${esc(v.label)}`).join('')}`;
+    const hr=hud.getBoundingClientRect();hud.style.left=Math.min(r.width-hr.width-8,Math.max(8,x+12))+'px';hud.style.top=(svg.offsetTop+Math.max(8,ev.clientY-r.top-60))+'px'};
+  svg.onpointerleave=()=>{$('hud').hidden=true;const cr=svg.querySelector('#cross');cr&&cr.setAttribute('opacity',0)};
+}
+
+/* events */
+function rEvents(){
+  const a=AT[S.asset];
+  $('ev-type').value=S.evType;$('ev-pre').value=S.pre;$('ev-post').value=S.post;$('ev-n').value=S.n;
+  const st=study(S.evType,S.asset,+S.pre,+S.post,+S.n),tn=TS[S.evType],bs=base(S.asset,+S.pre),bq=base(S.asset,+S.post);
+  if(!st.use.length){$('ev-verdict').textContent=`No ${tn} events with enough price history for ${a.tk} yet.`;$('ev-base').textContent='';$('ev-occ').innerHTML='';}
+  else{
+    $('ev-verdict').innerHTML=`${+S.n&&st.all.length>=+S.n?`The last ${st.pre.n} times`:`All ${st.pre.n} times`} before a ${esc(tn)}, ${esc(a.tk)} <em>${st.pre.avg<0?'fell':'rose'} ${pct(st.pre.avg).slice(1)}</em> on average over the prior ${S.pre} trading days, and rose <em>${st.pre.up} of ${st.pre.n}</em> times. In the ${S.post} days after: <em>${pct(st.post.avg)}</em>, up ${st.post.up} of ${st.post.n}.`;
+    $('ev-base').textContent=`For comparison, any ${S.pre}-day stretch for ${a.tk} averages ${pct(bs.avg,2)} and is up ${Math.round(bs.pct*100)}% of the time; any ${S.post}-day stretch averages ${pct(bq.avg,2)}.`;
+    const sc=Math.max(.02,...st.use.flatMap(o=>[Math.abs(o.pre),Math.abs(o.post)]).filter(fin));
+    $('ev-occ').innerHTML=`<div class="occ h"><span>Date</span><span class="lab">Event</span><span>${S.pre} days before</span><span>${S.post} days after</span></div>`+
+      st.use.slice().reverse().map(o=>`<div class="occ"><span>${fd(o.e.d)}</span><span class="lab">${esc(o.e.label)}</span><span class="cell">${trk(o.pre,sc)}<span class="n">${pct(o.pre)}</span></span><span class="cell">${trk(o.post,sc)}<span class="n">${pct(o.post)}</span></span></div>`).join('');
+  }
+  $('heat-note').textContent=`Average return over the ${S.post} trading days after each event type, across all occurrences. Select a cell to study it.`;
+  const types=TYPES.filter(t=>EVENTS.some(e=>e.type===t.id));
+  $('heat').innerHTML=`<tr><th>Event type</th>${ASSETS.map(x=>`<th>${x.tk}</th>`).join('')}</tr>`+types.map(t=>`<tr><th>${t.name}</th>${ASSETS.map(x=>{const r=study(t.id,x.id,1,+S.post,0).post;const v=r.n?r.avg:NaN,al=fin(v)?Math.min(1,Math.abs(v)/.02):0;
+    return`<td style="background:${fin(v)?(v<0?`color-mix(in srgb,var(--ver) ${Math.round(al*85)}%,transparent)`:`color-mix(in srgb,var(--ink) ${Math.round(al*70)}%,transparent)`):'var(--soft)'};color:${v>0&&al>.45?'var(--bg)':'var(--ink)'}"><button id="heat-${t.id}-${x.id}" data-t="${t.id}" data-a="${x.id}" title="${r.up} of ${r.n} up">${pct(v)}</button></td>`}).join('')}</tr>`).join('');
+}
+
+/* indicators */
+function rIndicators(){
+  const a=AT[S.asset];$('ind-h').value=S.H;
+  const rows=INDS.map(i=>({i,...lagScan(i.id,S.asset,+S.H)})).sort((x,y)=>(Math.abs(y.r)||0)-(Math.abs(x.r)||0));
+  $('lead-table').innerHTML=`<div class="lead h"><span>Indicator</span><span>Best lead</span><span>Correlation with ${esc(a.tk)}</span><span>After big rises</span></div>`+
+    rows.map(x=>`<div class="lead"><button id="ind-${x.i.id}" data-i="${x.i.id}">${x.i.name}</button><span>${x.k?`~${x.k} days`:'same time'}</span><span class="cell">${trk(x.r,.6)}<span class="n">${fin(x.r)?x.r.toFixed(2):'–'}</span></span><span>${x.hitUp} of ${x.hitN} up<br><span class="small mut">avg ${pct(x.hitAvg)}</span></span></div>`).join('');
+  $('lag-ind').value=S.lagInd;$('lag').value=S.lag;$('lag-val').textContent=S.lag+' days';
+  $('lag-title').textContent=`Lag explorer: ${IT[S.lagInd].name} vs ${a.tk}`;
+  drawOverlay();drawLag(lagScan(S.lagInd,S.asset,+S.H));
+}
+function drawOverlay(){
+  const svg=$('ov-chart'),W=svg.clientWidth||900,H=svg.clientHeight||320,A=PR[S.asset],X=IND[S.lagInd],L=+S.lag;
+  let s=0;while(s<N&&!fin(A[s]))s++;const e=N-1;
+  const norm=(get,a,b)=>{let lo=Infinity,hi=-Infinity;for(let t=a;t<=b;t++){const v=get(t);if(fin(v)){lo=Math.min(lo,v);hi=Math.max(hi,v)}}return v=>H-14-(v-lo)/(hi-lo||1)*(H-28)};
+  const ga=t=>Math.log(A[t]),gi=t=>{const j=t-L;return j>=0?(IT[S.lagInd].kind==='log'?Math.log(X[j]):X[j]):NaN};
+  const ya=norm(ga,s,e),yi=norm(gi,s,e),px=t=>(t-s)/(e-s)*W,st=Math.max(1,Math.floor((e-s)/W));
+  const path=(g,y)=>{let d='',m=1;for(let t=s;t<=e;t+=st){const v=g(t);if(!fin(v)){m=1;continue}d+=(m?'M':'L')+px(t).toFixed(1)+' '+y(v).toFixed(1);m=0}return d};
+  const smooth=IT[S.lagInd].kind==='level';
+  const gi2=smooth?t=>{let s2=0,n=0;for(let k=0;k<20;k++){const v=gi(t-k);if(fin(v)){s2+=v;n++}}return n?s2/n:NaN}:gi;
+  const yi2=smooth?norm(gi2,s,e):yi;
+  svg.innerHTML=`<path d="${path(gi2,yi2)}" fill="none" stroke="var(--ver)" stroke-width="1.6"/><path d="${path(ga,ya)}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
+}
+function drawLag(sc){
+  const svg=$('lag-chart'),W=svg.clientWidth||900,H=svg.clientHeight||150,n=LAGS.length,bw=W/n,mid=H/2-8,mx=Math.max(.3,...sc.rs.filter(fin).map(Math.abs));
+  svg.innerHTML=`<line x1="0" x2="${W}" y1="${mid}" y2="${mid}" stroke="var(--mut)"/>`+LAGS.map((k,j)=>{const r=sc.rs[j];if(!fin(r))return'';const h=Math.abs(r)/mx*(mid-14);
+    return`<rect x="${j*bw+bw*.18}" width="${bw*.64}" y="${r>0?mid-h:mid}" height="${h}" fill="${r<0?'var(--ver)':'var(--ink)'}" opacity="${k===sc.k?1:.55}"/><text x="${j*bw+bw/2}" y="${H-2}" text-anchor="middle" font-size="12" fill="var(--mut)">${k}</text>`}).join('');
+}
+
+/* log */
+function rLog(){
+  const ty=$('log-type'),at=$('add-type');
+  if(ty.options.length<2){ty.innerHTML+=TYPES.map(t=>`<option value="${t.id}">${t.name}</option>`).join('');at.innerHTML=TYPES.filter(t=>t.id!=='jobs'&&t.id!=='nycsun'&&t.id!=='nyccloud').map(t=>`<option value="${t.id}"${t.id==='custom'?' selected':''}>${t.name}</option>`).join('')}
+  ty.value=S.logType;$('log-q').value=S.q;
+  const q=S.q.toLowerCase(),list=EVENTS.filter(e=>(!S.logType||e.type===S.logType)&&(!q||e.label.toLowerCase().includes(q))).slice().reverse();
+  $('log-count').textContent=`${list.length} events`;
+  const show=list.slice(0,300);
+  $('log-list').innerHTML=show.map(e=>`<div class="ev"><span>${fd(e.d)}</span><span class="t">${TN[e.type]}</span><span>${esc(e.label)}</span>${e.dbid?`<button data-dbdel="${esc(e.dbid)}" aria-label="Remove ${esc(e.label)}">Remove</button>`:e.custom?`<button data-del="${esc(e.d+'|'+e.label)}" aria-label="Remove ${esc(e.label)}">Remove</button>`:'<span></span>'}</div>`).join('')+(list.length>300?`<p class="small mut">Showing the newest 300. Narrow by type or search to see older ones.</p>`:'');
+  addEventListener('claude:export',ev=>ev.detail.setRows('#log-list',list.map(e=>({Date:e.d,Type:TN[e.type],Event:e.label}))),{once:true});
+}
+
+/* ---------- wiring ---------- */
+$('asset').innerHTML=ASSETS.map(a=>`<option value="${a.id}">${a.tk} · ${a.name}</option>`).join('');
+$('asset').value=S.asset;
+$('asset').onchange=e=>{S.asset=e.target.value;render()};
+$('ev-type').innerHTML=TYPES.map(t=>`<option value="${t.id}">${t.name}</option>`).join('');
+$('lag-ind').innerHTML=INDS.map(i=>`<option value="${i.id}">${i.name}</option>`).join('');
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.t&&b.classList.contains('chip')){const t=b.dataset.t;S.show=S.show.includes(t)?S.show.filter(x=>x!==t):[...S.show,t];render()}
+  else if(b.dataset.r){S.range=b.dataset.r;render()}
+  else if(b.classList.contains('kpi')){S.asset=b.dataset.a;$('asset').value=S.asset;render()}
+  else if(b.dataset.t&&b.dataset.a){S.evType=b.dataset.t;S.asset=b.dataset.a;$('asset').value=S.asset;render();$('ev-verdict').scrollIntoView({behavior:'smooth',block:'center'})}
+  else if(b.dataset.i){S.lagInd=b.dataset.i;S.lag=Math.max(0,lagScan(S.lagInd,S.asset,+S.H).k);render();$('lag-title').scrollIntoView({behavior:'smooth'})}
+  else if(b.dataset.dbdel){if(db)db.doc('events/'+b.dataset.dbdel).delete().catch(()=>{})}
+  else if(b.dataset.del){let cu=[];try{cu=JSON.parse(localStorage.getItem('msig.custom')||'[]')}catch(x){}const[d,l]=b.dataset.del.split('|');cu=cu.filter(c=>!(c.d===d&&c.label===l));try{localStorage.setItem('msig.custom',JSON.stringify(cu))}catch(x){}buildEvents();render()}
+});
+$('fed-link').onclick=()=>{S.evType='fomc'};
+for(const[id,k]of[['ev-type','evType'],['ev-pre','pre'],['ev-post','post'],['ev-n','n'],['ind-h','H'],['lag-ind','lagInd'],['log-type','logType']])$(id).onchange=e=>{S[k]=e.target.value;if(k==='lagInd')S.lag=Math.max(0,lagScan(S.lagInd,S.asset,+S.H).k);render()};
+$('lag').oninput=e=>{S.lag=+e.target.value;$('lag-val').textContent=S.lag+' days';drawOverlay();save()};
+$('log-q').oninput=e=>{S.q=e.target.value;rLog()};
+$('ev-copy').onclick=async()=>{const st=study(S.evType,S.asset,+S.pre,+S.post,+S.n);const txt=$('ev-verdict').textContent+'\n'+$('ev-base').textContent+'\n\nDate\tEvent\tBefore\tAfter\n'+st.use.map(o=>[o.e.d,o.e.label,pct(o.pre),pct(o.post)].join('\t')).join('\n');
+  try{await navigator.clipboard.writeText(txt);$('ev-copy').textContent='Copied'}catch(x){$('ev-copy').textContent='Copy blocked'}setTimeout(()=>$('ev-copy').textContent='Copy results',1600)};
+$('add-form').addEventListener('submit',e=>{e.preventDefault();const d=$('add-date').value,l=$('add-label').value.trim(),t=$('add-type').value;if(!d||!l)return;
+  if(db){db.doc('events/'+d+'-'+Math.random().toString(36).slice(2,8)).set({d,type:t,label:l,src:'me'}).catch(()=>{})}
+  else{let cu=[];try{cu=JSON.parse(localStorage.getItem('msig.custom')||'[]')}catch(x){}cu.push({d,type:t,label:l});try{localStorage.setItem('msig.custom',JSON.stringify(cu))}catch(x){}}
+  buildEvents();$('add-label').value='';S.logType='';S.q='';render()});
+$('paste-apply').onclick=async()=>{
+  const lines=$('paste-csv').value.trim().split(/\r?\n/).filter(Boolean);if(lines.length<3){$('paste-msg').textContent='Need a header and at least two rows.';return}
+  const hd=lines[0].split(/[,\t]/).map(h=>h.trim().toUpperCase().replace(/[^A-Z0-9]/g,''));
+  const map={SPX:'spx',SP500:'spx',GSPC:'spx',SANDP500:'spx',VTI:'vti',VTV:'vtv',AVUV:'avuv',VPU:'vpu',VO:'vo',VEA:'vea',VWO:'vwo',COPPER:'copper',GOLD:'gold',SILVER:'silver',CURVE:'curve',T10Y2Y:'curve',FREIGHT:'freight',JOBS:'jobs',NYCCLOUD:'nyc_cloud'};
+  const cols=hd.map(h=>map[h]);if(!cols.slice(1).some(Boolean)){$('paste-msg').textContent='No known columns in the header.';return}
+  const got={};cols.forEach(c2=>c2&&(got[c2]=[]));
+  for(const ln of lines.slice(1)){const p=ln.split(/[,\t]/);const d=(p[0]||'').trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(d))continue;cols.forEach((c2,j2)=>{const v=parseFloat(p[j2]);if(c2&&fin(v)&&(v>0||c2==='curve'||c2==='jobs'||c2==='nyc_cloud'))got[c2].push([d,v])})}
+  const used=[];$('paste-msg').textContent='Saving…';
+  for(const[c2,rows]of Object.entries(got)){if(rows.length<2)continue;const m=new Map();const h=HIST[c2];if(h&&h.d)h.d.forEach((d,k)=>m.set(d,h.v[k]));rows.forEach(([d,v])=>m.set(d,v));
+    const all=[...m].sort(byDate);HIST[c2]={d:all.map(x=>x[0]),v:all.map(x=>x[1])};used.push(AT[c2]?.tk||IT[c2]?.name||'NYC cloud cover');
+    if(db)try{await db.doc('history/'+c2).set(HIST[c2])}catch(x){$('paste-msg').textContent='Could not save, using it for this visit only.'}}
+  S.src='real';$('src').value='real';applySource();render();
+  if(used.length)$('paste-msg').textContent=`${db?'Saved':'Using'} history for ${used.join(', ')}.`;else $('paste-msg').textContent='Nothing usable found.'};
+$('paste-reset').onclick=async()=>{for(const k of Object.keys(HIST)){if(db)try{await db.doc('history/'+k).delete()}catch(x){}}HIST={};applySource();render();$('paste-msg').textContent='Pasted history cleared. Daily updates are kept.'};
+$('src').onchange=e=>{S.src=e.target.value;applySource();render()};
+const ro=new ResizeObserver(()=>{if(S.view==='overview')drawHero();if(S.view==='indicators'){drawOverlay();drawLag(lagScan(S.lagInd,S.asset,+S.H))}});
+ro.observe($('hero-chart'));ro.observe($('ov-chart'));
+addEventListener('hashchange',route);
+const start=d=>{if(d&&typeof d==='object'&&d.asset)Object.assign(S,d);$('asset').value=S.asset;$('src').value=S.src;applySource();route()};
+(async()=>{try{db=window.claude?.use?await window.claude.use('db'):null}catch(x){db=null}if(!db)return;
+  const refresh=()=>{applySource();render()};
+  db.collection('daily').onSnapshot(sn=>{DAILY={};for(const x of sn.docs){const v=x.data();DAILY[v.date||x.id]=v}refresh()},()=>{});
+  db.collection('history').onSnapshot(sn=>{HIST={};for(const x of sn.docs)HIST[x.id]=x.data();refresh()},()=>{});
+  db.collection('events').onSnapshot(sn=>{DBEV=sn.docs.map(x=>{const v=x.data();return{d:String(v.d||''),type:TN[v.type]?v.type:'custom',label:String(v.label||'Event'),dbid:x.id,custom:v.src==='me'?1:0}}).filter(e=>/^\d{4}-\d{2}-\d{2}$/.test(e.d));refresh()},()=>{});
+})();
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
