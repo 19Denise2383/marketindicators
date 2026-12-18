@@ -421,6 +421,8 @@ const esc=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;
 const money=(aid,v)=>fin(v)?(aid==='spx'?Math.round(v).toLocaleString('en-US'):'$'+v.toFixed(2)):'–';
 const fd=s=>new Date(s+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const $=id=>document.getElementById(id);
+// Pendo Track Events: sends only when the Pendo agent is loaded, and never breaks the app
+const ptrack=(name,props)=>{try{window.pendo?.track?.(name,props)}catch(x){}};
 const trk=(x,scale)=>{const v=fin(x)?Math.max(-1,Math.min(1,x/scale)):0,wd=Math.abs(v)*50;return`<div class="track"><div class="mid"></div><span class="${v<0?'neg':''}" style="left:${v<0?50-wd:50}%;width:${wd}%"></span></div>`};
 
 /* ---------- state ---------- */
@@ -549,18 +551,18 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(b.classList.contains('kpi')){S.asset=b.dataset.a;$('asset').value=S.asset;render()}
   else if(b.dataset.t&&b.dataset.a){S.evType=b.dataset.t;S.asset=b.dataset.a;$('asset').value=S.asset;render();$('ev-verdict').scrollIntoView({behavior:'smooth',block:'center'})}
   else if(b.dataset.i){S.lagInd=b.dataset.i;S.lag=Math.max(0,lagScan(S.lagInd,S.asset,+S.H).k);render();$('lag-title').scrollIntoView({behavior:'smooth'})}
-  else if(b.dataset.dbdel){if(db)db.doc('events/'+b.dataset.dbdel).delete().catch(()=>{})}
-  else if(b.dataset.del){let cu=[];try{cu=JSON.parse(localStorage.getItem('msig.custom')||'[]')}catch(x){}const[d,l]=b.dataset.del.split('|');cu=cu.filter(c=>!(c.d===d&&c.label===l));try{localStorage.setItem('msig.custom',JSON.stringify(cu))}catch(x){}buildEvents();render()}
+  else if(b.dataset.dbdel){if(db){const dbid=b.dataset.dbdel,ev=EVENTS.find(x=>x.dbid===dbid);db.doc('events/'+dbid).delete().then(()=>ptrack('Custom event removed',{storage:'shared',event_type:ev?ev.type:'custom'})).catch(()=>{})}}
+  else if(b.dataset.del){let cu=[];try{cu=JSON.parse(localStorage.getItem('msig.custom')||'[]')}catch(x){}const[d,l]=b.dataset.del.split('|');const gone=cu.filter(c=>c.d===d&&c.label===l);cu=cu.filter(c=>!(c.d===d&&c.label===l));try{localStorage.setItem('msig.custom',JSON.stringify(cu));if(gone.length)ptrack('Custom event removed',{storage:'local',event_type:gone[0].type||'custom'})}catch(x){}buildEvents();render()}
 });
 $('fed-link').onclick=()=>{S.evType='fomc'};
 for(const[id,k]of[['ev-type','evType'],['ev-pre','pre'],['ev-post','post'],['ev-n','n'],['ind-h','H'],['lag-ind','lagInd'],['log-type','logType']])$(id).onchange=e=>{S[k]=e.target.value;if(k==='lagInd')S.lag=Math.max(0,lagScan(S.lagInd,S.asset,+S.H).k);render()};
 $('lag').oninput=e=>{S.lag=+e.target.value;$('lag-val').textContent=S.lag+' days';drawOverlay();save()};
 $('log-q').oninput=e=>{S.q=e.target.value;rLog()};
 $('ev-copy').onclick=async()=>{const st=study(S.evType,S.asset,+S.pre,+S.post,+S.n);const txt=$('ev-verdict').textContent+'\n'+$('ev-base').textContent+'\n\nDate\tEvent\tBefore\tAfter\n'+st.use.map(o=>[o.e.d,o.e.label,pct(o.pre),pct(o.post)].join('\t')).join('\n');
-  try{await navigator.clipboard.writeText(txt);$('ev-copy').textContent='Copied'}catch(x){$('ev-copy').textContent='Copy blocked'}setTimeout(()=>$('ev-copy').textContent='Copy results',1600)};
+  try{await navigator.clipboard.writeText(txt);$('ev-copy').textContent='Copied';ptrack('Study results copied',{event_type:S.evType,fund:S.asset,data_source:S.src,days_before:+S.pre,days_after:+S.post,look_back:+S.n,row_count:st.use.length})}catch(x){$('ev-copy').textContent='Copy blocked'}setTimeout(()=>$('ev-copy').textContent='Copy results',1600)};
 $('add-form').addEventListener('submit',e=>{e.preventDefault();const d=$('add-date').value,l=$('add-label').value.trim(),t=$('add-type').value;if(!d||!l)return;
-  if(db){db.doc('events/'+d+'-'+Math.random().toString(36).slice(2,8)).set({d,type:t,label:l,src:'me'}).catch(()=>{})}
-  else{let cu=[];try{cu=JSON.parse(localStorage.getItem('msig.custom')||'[]')}catch(x){}cu.push({d,type:t,label:l});try{localStorage.setItem('msig.custom',JSON.stringify(cu))}catch(x){}}
+  if(db){db.doc('events/'+d+'-'+Math.random().toString(36).slice(2,8)).set({d,type:t,label:l,src:'me'}).then(()=>ptrack('Custom event logged',{storage:'shared',event_type:t,event_year:yr(d)})).catch(()=>{})}
+  else{let cu=[];try{cu=JSON.parse(localStorage.getItem('msig.custom')||'[]')}catch(x){}cu.push({d,type:t,label:l});try{localStorage.setItem('msig.custom',JSON.stringify(cu));ptrack('Custom event logged',{storage:'local',event_type:t,event_year:yr(d)})}catch(x){}}
   buildEvents();$('add-label').value='';S.logType='';S.q='';render()});
 $('paste-apply').onclick=async()=>{
   const lines=$('paste-csv').value.trim().split(/\r?\n/).filter(Boolean);if(lines.length<3){$('paste-msg').textContent='Need a header and at least two rows.';return}
@@ -569,13 +571,15 @@ $('paste-apply').onclick=async()=>{
   const cols=hd.map(h=>map[h]);if(!cols.slice(1).some(Boolean)){$('paste-msg').textContent='No known columns in the header.';return}
   const got={};cols.forEach(c2=>c2&&(got[c2]=[]));
   for(const ln of lines.slice(1)){const p=ln.split(/[,\t]/);const d=(p[0]||'').trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(d))continue;cols.forEach((c2,j2)=>{const v=parseFloat(p[j2]);if(c2&&fin(v)&&(v>0||c2==='curve'||c2==='jobs'||c2==='nyc_cloud'))got[c2].push([d,v])})}
-  const used=[];$('paste-msg').textContent='Saving…';
+  const used=[],saved=[];$('paste-msg').textContent='Saving…';
   for(const[c2,rows]of Object.entries(got)){if(rows.length<2)continue;const m=new Map();const h=HIST[c2];if(h&&h.d)h.d.forEach((d,k)=>m.set(d,h.v[k]));rows.forEach(([d,v])=>m.set(d,v));
     const all=[...m].sort(byDate);HIST[c2]={d:all.map(x=>x[0]),v:all.map(x=>x[1])};used.push(AT[c2]?.tk||IT[c2]?.name||'NYC cloud cover');
-    if(db)try{await db.doc('history/'+c2).set(HIST[c2])}catch(x){$('paste-msg').textContent='Could not save, using it for this visit only.'}}
+    if(db)try{await db.doc('history/'+c2).set(HIST[c2]);saved.push(c2)}catch(x){$('paste-msg').textContent='Could not save, using it for this visit only.'}}
   S.src='real';$('src').value='real';applySource();render();
-  if(used.length)$('paste-msg').textContent=`${db?'Saved':'Using'} history for ${used.join(', ')}.`;else $('paste-msg').textContent='Nothing usable found.'};
-$('paste-reset').onclick=async()=>{for(const k of Object.keys(HIST)){if(db)try{await db.doc('history/'+k).delete()}catch(x){}}HIST={};applySource();render();$('paste-msg').textContent='Pasted history cleared. Daily updates are kept.'};
+  if(used.length)$('paste-msg').textContent=`${db?'Saved':'Using'} history for ${used.join(', ')}.`;else $('paste-msg').textContent='Nothing usable found.';
+  if(saved.length)ptrack('Real price history saved',{series_count:saved.length,series:saved.join(','),fund_count:saved.filter(k=>AT[k]).length,indicator_count:saved.filter(k=>!AT[k]).length})};
+$('paste-reset').onclick=async()=>{const keys=Object.keys(HIST);let removed=0;for(const k of keys){if(db)try{await db.doc('history/'+k).delete();removed++}catch(x){}}HIST={};applySource();render();$('paste-msg').textContent='Pasted history cleared. Daily updates are kept.';
+  if(keys.length)ptrack('Pasted history cleared',{series_count:keys.length,removed_count:removed,saved_in_app:!!db})};
 $('src').onchange=e=>{S.src=e.target.value;applySource();render()};
 const ro=new ResizeObserver(()=>{if(S.view==='overview')drawHero();if(S.view==='indicators'){drawOverlay();drawLag(lagScan(S.lagInd,S.asset,+S.H))}});
 ro.observe($('hero-chart'));ro.observe($('ov-chart'));
