@@ -4,6 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Market signals</title>
+<script>
+(function(apiKey){
+    (function(p,e,n,d,o){var v,w,x,y,z;o=p[d]=p[d]||{};o._q=o._q||[];
+    v=['initialize','identify','updateOptions','pageLoad','track', 'trackAgent'];for(w=0,x=v.length;w<x;++w)(function(m){
+    o[m]=o[m]||function(){o._q[m===v[0]?'unshift':'push']([m].concat([].slice.call(arguments,0)));};})(v[w]);
+    y=e.createElement(n);y.async=!0;y.src='https://cdn.pendo.io/agent/static/'+apiKey+'/pendo.js';
+    z=e.getElementsByTagName(n)[0];z.parentNode.insertBefore(y,z);})(window,document,'script','pendo');
+})('691a0b5b-9682-487f-901b-b97fba2a5359');
+</script>
+<script>
+// Start Novus once with an anonymous visitor. The app has no sign-in, so there is no identify call.
+pendo.initialize({
+  visitor: {
+    id: ''
+  }
+});
+</script>
 <meta name="claude:search" content="A market signals tracker that lines up leading indicators (copper, gold, silver, yield curve, freight, jobs, NYC sunny vs cloudy days) and events (Fed meetings, sporting events, storms, political events) against the S&P 500 and Vanguard and Avantis ETFs. You run event studies, rank indicators by correlation and lead time, and log your own events. Bold white, black and vermilion annual-report look with a large area chart. Also called an event study tool, a lead-lag analyzer or a market indicator dashboard.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
