@@ -717,8 +717,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(b.dataset.i){S.lagInd=b.dataset.i;S.lag=Math.max(0,lagScan(S.lagInd,S.asset,+S.H).k);render();$('lag-title').scrollIntoView({behavior:'smooth'})}
   else if(b.dataset.pk){makePick(b.dataset.pk,b.dataset.opt)}
   else if(b.dataset.settle){ptrack('Prediction result recorded',{result:b.dataset.v});SETTLE[b.dataset.settle]={v:b.dataset.v,at:new Date().toISOString()};saveLocalP();putDoc('settle',b.dataset.settle,SETTLE[b.dataset.settle]);rPredict()}
-  else if(b.dataset.dbdel){if(db)db.doc('events/'+b.dataset.dbdel).delete().catch(()=>{})}
-  else if(b.dataset.del){let cu=[];try{cu=JSON.parse(localStorage.getItem('msig.custom')||'[]')}catch(x){}const[d,l]=b.dataset.del.split('|');cu=cu.filter(c=>!(c.d===d&&c.label===l));try{localStorage.setItem('msig.custom',JSON.stringify(cu))}catch(x){}buildEvents();render()}
+  else if(b.dataset.dbdel){if(db){const dbid=b.dataset.dbdel,ev=EVENTS.find(x=>x.dbid===dbid);db.doc('events/'+dbid).delete().then(()=>ptrack('Custom event removed',{storage:'shared',eventType:ev?ev.type:'custom'})).catch(()=>{})}}
+  else if(b.dataset.del){let cu=[];try{cu=JSON.parse(localStorage.getItem('msig.custom')||'[]')}catch(x){}const[d,l]=b.dataset.del.split('|');const gone=cu.filter(c=>c.d===d&&c.label===l);cu=cu.filter(c=>!(c.d===d&&c.label===l));try{localStorage.setItem('msig.custom',JSON.stringify(cu));if(gone.length)ptrack('Custom event removed',{storage:'local',eventType:gone[0].type||'custom'})}catch(x){}buildEvents();render()}
 });
 $('fed-link').onclick=()=>{S.evType=S.ovType};
 $('ov-type').onchange=e=>{S.ovType=e.target.value;ptrack('Overview: event type set',{value:S.ovType});render()};
@@ -746,7 +746,8 @@ $('paste-apply').onclick=async()=>{ptrack('History pasted');
     if(db)try{await db.doc('history/'+c2).set(HIST[c2])}catch(x){$('paste-msg').textContent='Could not save, using it for this visit only.'}}
   S.src='real';$('src').value='real';applySource();render();
   if(used.length)$('paste-msg').textContent=`${db?'Saved':'Using'} history for ${used.join(', ')}.`;else $('paste-msg').textContent='Nothing usable found.'};
-$('paste-reset').onclick=async()=>{for(const k of Object.keys(HIST)){if(db)try{await db.doc('history/'+k).delete()}catch(x){}}HIST={};applySource();render();$('paste-msg').textContent='Pasted history cleared. Daily updates are kept.'};
+$('paste-reset').onclick=async()=>{const keys=Object.keys(HIST);let removed=0;for(const k of keys){if(db)try{await db.doc('history/'+k).delete();removed++}catch(x){}}HIST={};applySource();render();$('paste-msg').textContent='Pasted history cleared. Daily updates are kept.';
+  if(keys.length)ptrack('Pasted history cleared',{seriesCount:keys.length,removedCount:removed,savedInApp:!!db})};
 $('src').onchange=e=>{S.src=e.target.value;ptrack('Data source set',{value:S.src});applySource();render()};
 const ro=new ResizeObserver(()=>{if(S.view==='overview')drawHero();if(S.view==='indicators'){drawOverlay();drawLag(lagScan(S.lagInd,S.asset,+S.H))}});
 ro.observe($('hero-chart'));ro.observe($('ov-chart'));
